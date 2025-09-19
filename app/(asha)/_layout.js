@@ -1,37 +1,43 @@
 import { Tabs } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
-import i18n from '../translations';
+import { useTranslation } from 'react-i18next';
 
-export default function AshaWorkerTabs() {
+export default function AshaWorkerTabsLayout() {
+  const { t } = useTranslation();
+
   return (
-    <Tabs screenOptions={{ 
-      headerShown: false, 
-      tabBarActiveTintColor: '#00796B',
-      tabBarLabelStyle: { fontSize: 12 },
-    }}>
+    <Tabs 
+      screenOptions={{ 
+        headerShown: true, // You can set this to 'false' if you handle headers on each screen
+        headerStyle: { backgroundColor: '#00796B' },
+        headerTintColor: '#fff',
+        tabBarActiveTintColor: '#00796B',
+        tabBarInactiveTintColor: '#666',
+        tabBarStyle: { backgroundColor: '#E0F7FA' },
+      }}>
       <Tabs.Screen 
         name="dashboard"
         options={{
-          title: i18n.t('dashboard'),
+          title: t('dashboard'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="view-dashboard-outline" size={size} color={color} />
           ),
-        } }
-        />
+        }}
+      />
       <Tabs.Screen
-        name="migrant_signup"
+        name="migrant-registration" // Changed name to follow kebab-case convention
         options={{
-          title: i18n.t('register'),
+          title: t('register'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="account-plus-outline" size={size} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="upload_record"
+        name="upload-photos" // Changed name to be more descriptive
         options={{
-          title: i18n.t('upload'),
+          title: t('upload'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="cloud-upload-outline" size={size} color={color} />
           ),
@@ -40,7 +46,7 @@ export default function AshaWorkerTabs() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: i18n.t('profile'),
+          title: t('profile'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="account-circle-outline" size={size} color={color} />
           ),

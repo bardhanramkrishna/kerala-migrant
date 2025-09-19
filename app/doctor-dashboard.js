@@ -1,46 +1,52 @@
 // File: doctor-dashboard.js
 
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ScrollView, Image } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { getPatientDatabase, updatePatientRecords } from './dataStore';
-import i18n from './translations';
+import { arrayUnion, doc, getDoc, updateDoc } from "firebase/firestore";
+import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { db, storage } from '../lib/firebaseConfig';
 
 export default function DoctorDashboardScreen() {
   const [patientId, setPatientId] = useState('');
   const [patientDetails, setPatientDetails] = useState(null);
   const [description, setDescription] = useState('');
   const [selectedImageUri, setSelectedImageUri] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const { t } = useTranslation();
 
- const handleSearch = async () => {
-  if (!patientId) {
-    Alert.alert(i18n.t('invalidInput'), i18n.t('enterPatientId'));
-    return;
-  }
+  const handleSearch = async () => {
+    if (!patientId) {
+      Alert.alert(t('invalidInput'), t('enterPatientId'));
+      return;
+    }
+    setLoading(true);
+    setPatientDetails(null); // Clear previous patient data
+    try {
+      const patientDocRef = doc(db, 'migrants', patientId);
+      const patientDocSnap = await getDoc(patientDocRef);
 
-  const patientDatabase = await getPatientDatabase();
-
-  const foundPatient = Object.values(patientDatabase || {}).find(
-    (patient) =>
-      patient &&
-      patient.id &&
-      patient.id.toLowerCase() === patientId.toLowerCase()
-  );
-
-  if (foundPatient) {
-    setPatientDetails(foundPatient);
-    Alert.alert(i18n.t('patientFound'), `${foundPatient.fullName}`);
-  } else {
-    setPatientDetails(null);
-    Alert.alert(i18n.t('notFound'), i18n.t('noPatientFound'));
-  }
-};
+      if (patientDocSnap.exists()) {
+        const patientData = patientDocSnap.data();
+        setPatientDetails(patientData);
+        Alert.alert(t('patientFound'), `${patientData.fullName}`);
+      } else {
+        Alert.alert(t('notFound'), t('noPatientFound'));
+      }
+    } catch (error) {
+      console.error("Error fetching patient:", error);
+      Alert.alert(t('error'), t('failedToFetchPatient'));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert(i18n.t('permissionDenied'), i18n.t('cameraRollPermission'));
+      Alert.alert(t('permissionDenied'), t('cameraRollPermission'));
       return;
     }
 
@@ -56,89 +62,99 @@ export default function DoctorDashboardScreen() {
     }
   };
 
+  const uploadImageToFirebase = async (uri) => {
+    const response = await fetch(uri);
+    const blob = await response.blob();
+    const storageRef = ref(storage, `records/${patientId}/${Date.now()}`);
+
+    await uploadBytes(storageRef, blob);
+    const downloadURL = await getDownloadURL(storageRef);
+    return downloadURL;
+  };
+
   const handleUpload = async () => {
     if (!patientDetails || !description || !selectedImageUri) {
-      Alert.alert(i18n.t('error'), i18n.t('uploadFieldsError'));
+      Alert.alert(t('error'), t('uploadFieldsError'));
       return;
     }
-    
-    const newRecord = {
-      description,
-      imageUri: selectedImageUri,
-      timestamp: new Date().toISOString(),
-    };
+    setLoading(true);
+    try {
+      // 1. Upload image to Firebase Storage
+      const imageUrl = await uploadImageToFirebase(selectedImageUri);
 
-    await updatePatientRecords(patientId, newRecord);
+      // 2. Create the new record object
+      const newRecord = {
+        description,
+        imageUrl,
+        timestamp: new Date().toISOString(),
+      };
 
-    Alert.alert(i18n.t('uploadSuccess'));
-    setDescription('');
-    setSelectedImageUri(null);
-    setPatientDetails(null);
+      // 3. Update the patient's document with the new record
+      const patientDocRef = doc(db, 'migrants', patientId);
+      await updateDoc(patientDocRef, {
+        records: arrayUnion(newRecord),
+      });
+
+      Alert.alert(t('uploadSuccess'), t('recordUploadedSuccessfully'));
+
+      // 4. Reset form and re-fetch patient data to show the new record
+      setDescription('');
+      setSelectedImageUri(null);
+      await handleSearch(); // Re-run search to update the UI
+      
+    } catch (error) {
+      console.error("Error uploading record:", error);
+      Alert.alert(t('error'), t('failedToUploadRecord'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <View style={styles.container}>
+      {loading && (
+        <View style={styles.loadingOverlay}>
+          <ActivityIndicator size="large" color="#00796B" />
+          <Text style={styles.loadingText}>{t('loading')}</Text>
+        </View>
+      )}
       <MaterialCommunityIcons name="stethoscope" size={60} color="#00796B" style={styles.icon} />
-      <Text style={styles.title}>{i18n.t('doctorDashboard')}</Text>
+      <Text style={styles.title}>{t('doctorDashboard')}</Text>
       
       <View style={styles.searchBarWrapper}>
         <View style={styles.searchContainer}>
           <MaterialCommunityIcons name="magnify" size={24} color="#555" style={styles.searchIcon} />
           <TextInput
             style={styles.searchInput}
-            placeholder={i18n.t('searchPatientId')}
+            placeholder={t('searchPatientId')}
             value={patientId}
             onChangeText={setPatientId}
             onSubmitEditing={handleSearch}
           />
         </View>
         <TouchableOpacity style={styles.searchButton} onPress={handleSearch}>
-          <Text style={styles.searchButtonText}>{i18n.t('search')}</Text>
+          <Text style={styles.searchButtonText}>{t('search')}</Text>
         </TouchableOpacity>
       </View>
 
       {patientDetails ? (
         <ScrollView style={styles.conditionalContentContainer}>
-          <View style={styles.uploadForm}>
-            <Text style={styles.formTitle}>{i18n.t('uploadNewRecord')}</Text>
-            
-            <TouchableOpacity style={styles.imagePickerButton} onPress={pickImage}>
-              <MaterialCommunityIcons name="image-plus" size={24} color="#fff" />
-              <Text style={styles.imagePickerButtonText}>
-                {selectedImageUri ? i18n.t('imageSelected') : i18n.t('selectImage')}
-              </Text>
-            </TouchableOpacity>
-            {selectedImageUri && (
-              <Image source={{ uri: selectedImageUri }} style={styles.previewImage} />
-            )}
-
-            <TextInput
-              style={styles.input}
-              placeholder={i18n.t('enterDescription')}
-              multiline
-              value={description}
-              onChangeText={setDescription}
-            />
-            <TouchableOpacity style={styles.uploadButton} onPress={handleUpload}>
-              <MaterialCommunityIcons name="upload" size={24} color="#fff" />
-              <Text style={styles.uploadButtonText}>{i18n.t('upload')}</Text>
-            </TouchableOpacity>
-          </View>
-
+          {/* Patient Details Section */}
           <View style={styles.detailsContainer}>
-            <Text style={styles.detailsTitle}>{i18n.t('patientInformation')}</Text>
-            <Text style={styles.detailsText}><Text style={styles.label}>{i18n.t('id')}:</Text> {patientDetails.id}</Text>
-            <Text style={styles.detailsText}><Text style={styles.label}>{i18n.t('name')}:</Text> {patientDetails.fullName}</Text>
-            <Text style={styles.detailsText}><Text style={styles.label}>{i18n.t('age')}:</Text> {patientDetails.age}</Text>
-            <Text style={styles.detailsText}><Text style={styles.label}>{i18n.t('address')}:</Text> {patientDetails.address}</Text>
+            <Text style={styles.detailsTitle}>{t('patientInformation')}</Text>
+            <Text style={styles.detailsText}><Text style={styles.label}>{t('id')}:</Text> {patientDetails.id}</Text>
+            <Text style={styles.detailsText}><Text style={styles.label}>{t('name')}:</Text> {patientDetails.fullName}</Text>
+            <Text style={styles.detailsText}><Text style={styles.label}>{t('age')}:</Text> {patientDetails.age}</Text>
+            <Text style={styles.detailsText}><Text style={styles.label}>{t('address')}:</Text> {patientDetails.address}</Text>
           </View>
-
+          
+          {/* Records History Section */}
           <View style={styles.recordsContainer}>
-            <Text style={styles.recordsTitle}>{i18n.t('recordsHistory')}</Text>
+            <Text style={styles.recordsTitle}>{t('recordsHistory')}</Text>
             {patientDetails.records && patientDetails.records.length > 0 ? (
               patientDetails.records.map((record, index) => (
                 <View key={index} style={styles.recordCard}>
-                  <Image source={{ uri: record.imageUri }} style={styles.recordImage} />
+                  <Image source={{ uri: record.imageUrl }} style={styles.recordImage} />
                   <View style={styles.recordContent}>
                     <Text style={styles.recordDescription}>{record.description}</Text>
                     <Text style={styles.recordDate}>
@@ -148,14 +164,38 @@ export default function DoctorDashboardScreen() {
                 </View>
               ))
             ) : (
-              <Text style={styles.noRecordsText}>{i18n.t('noRecordsAvailable')}</Text>
+              <Text style={styles.noRecordsText}>{t('noRecordsAvailable')}</Text>
             )}
           </View>
 
+          {/* Upload Form Section */}
+          <View style={styles.uploadForm}>
+            <Text style={styles.formTitle}>{t('uploadNewRecord')}</Text>
+            <TouchableOpacity style={styles.imagePickerButton} onPress={pickImage}>
+              <MaterialCommunityIcons name="image-plus" size={24} color="#fff" />
+              <Text style={styles.imagePickerButtonText}>
+                {selectedImageUri ? t('imageSelected') : t('selectImage')}
+              </Text>
+            </TouchableOpacity>
+            {selectedImageUri && (
+              <Image source={{ uri: selectedImageUri }} style={styles.previewImage} />
+            )}
+            <TextInput
+              style={styles.input}
+              placeholder={t('enterDescription')}
+              multiline
+              value={description}
+              onChangeText={setDescription}
+            />
+            <TouchableOpacity style={styles.uploadButton} onPress={handleUpload}>
+              <MaterialCommunityIcons name="upload" size={24} color="#fff" />
+              <Text style={styles.uploadButtonText}>{t('upload')}</Text>
+            </TouchableOpacity>
+          </View>
         </ScrollView>
       ) : (
         <View style={styles.noDataContainer}>
-          <Text style={styles.noDataText}>{i18n.t('noDataText')}</Text>
+          <Text style={styles.noDataText}>{t('noDataText')}</Text>
         </View>
       )}
     </View>
@@ -168,6 +208,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#E0F7FA',
     padding: 25,
+  },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(255, 255, 255, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#00796B',
   },
   icon: {
     marginBottom: 10,

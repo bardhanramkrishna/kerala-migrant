@@ -1,55 +1,71 @@
-// File: (asha)/profile.js
-
-import React from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity, Linking } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import i18n from '../translations';
+import { doc, getDoc } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { db } from '../../lib/firebaseConfig';
+import { useTranslation } from 'react-i18next'; // <-- Use the hook
 
 export default function AshaProfileScreen() {
-  const ashaWorker = {
-    name: 'vivek mahesh',
-    profession: 'Asha Worker',
-    hospital: 'Bhimavaram Community Health Center',
-    location: 'Bhimavaram, Andhra Pradesh',
-    phone: '+91 9876543210',
-    email: 'seema.asha@health.in',
-    experience: '8 years of service',
-    patients: 'Handled 450+ patients',
-  };
+  const [ashaWorker, setAshaWorker] = useState(null);
+  const { t } = useTranslation(); // <-- Initialize the hook
+
+  useEffect(() => {
+    const fetchAshaProfile = async () => {
+      try {
+        // ➡️ Replace 'asha123' with a dynamically passed ID.
+        // For a full app, this ID would come from a user state or authentication context
+        const ashaWorkerId = 'asha123'; 
+        const docRef = doc(db, 'asha_workers', ashaWorkerId);
+        const docSnap = await getDoc(docRef);
+        if (docSnap.exists()) {
+          setAshaWorker(docSnap.data());
+        } else {
+          console.log("No profile found!");
+        }
+      } catch (error) {
+        console.error("Error fetching ASHA profile:", error);
+      }
+    };
+
+    fetchAshaProfile();
+  }, []);
+
+  if (!ashaWorker) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#00796B" />
+        <Text>{t('loadingProfile')}</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
-      {/* Gradient Header */}
       <LinearGradient colors={['#00796B', '#48C9B0']} style={styles.header}>
-        <Image
-          source={{ uri: 'https://cdn-icons-png.flaticon.com/512/4140/4140048.png' }}
-          style={styles.avatar}
-        />
+        <Image source={{ uri: ashaWorker.photoUrl }} style={styles.avatar} />
         <Text style={styles.name}>{ashaWorker.name}</Text>
-        <Text style={styles.profession}>{ashaWorker.profession}</Text>
-        <Text style={styles.experience}>{ashaWorker.experience}</Text>
+        <Text style={styles.profession}>{t('profession')}: {ashaWorker.profession}</Text>
+        <Text style={styles.experience}>{t('experience')}: {ashaWorker.experience}</Text>
       </LinearGradient>
 
-      {/* Info Section */}
       <View style={styles.infoSection}>
         <View style={styles.infoCard}>
           <MaterialCommunityIcons name="hospital-building" size={26} color="#00796B" />
-          <Text style={styles.infoText}>{i18n.t('hospital')}: {ashaWorker.hospital}</Text>
+          <Text style={styles.infoText}>{t('hospital')}: {ashaWorker.hospital}</Text>
         </View>
 
         <View style={styles.infoCard}>
           <MaterialCommunityIcons name="map-marker" size={26} color="#00796B" />
-          <Text style={styles.infoText}>{i18n.t('location')}: {ashaWorker.location}</Text>
+          <Text style={styles.infoText}>{t('location')}: {ashaWorker.location}</Text>
         </View>
 
         <View style={styles.infoCard}>
           <MaterialCommunityIcons name="account-heart" size={26} color="#00796B" />
-          <Text style={styles.infoText}>{ashaWorker.patients}</Text>
+          <Text style={styles.infoText}>{t('patients')}: {ashaWorker.patients}</Text>
         </View>
 
-        {/* Contact Section */}
-        <Text style={styles.contactTitle}>Contact Information</Text>
+        <Text style={styles.contactTitle}>{t('contactInformation')}</Text>
         <View style={styles.contactCard}>
           <TouchableOpacity onPress={() => Linking.openURL(`tel:${ashaWorker.phone}`)} style={styles.contactItem}>
             <MaterialCommunityIcons name="phone" size={26} color="#00796B" />
@@ -70,6 +86,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F0FDFB',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   header: {
     alignItems: 'center',

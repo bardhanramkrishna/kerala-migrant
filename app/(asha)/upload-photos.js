@@ -1,33 +1,44 @@
-// File: upload_record.js
+// File: app/(asha)/upload-photos.js
 
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView, Image } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView, Image, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
 import * as ImagePicker from 'expo-image-picker';
-import { getPatientDatabase, updatePatientRecords } from '../dataStore';
-import i18n from '../translations';
 
-export default function UploadRecordScreen() {
+import { useTranslation } from 'react-i18next';
+import { collection, getDocs, doc, updateDoc, arrayUnion } from 'firebase/firestore';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, storage } from '../../lib/firebaseConfig'; // <-- Import db and storage
+
+export default function UploadPhotosScreen() { // <-- Renamed to match routing
   const [patients, setPatients] = useState([]);
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [description, setDescription] = useState('');
   const [imageUri, setImageUri] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const { t } = useTranslation();
 
   useEffect(() => {
     (async () => {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'Sorry, we need camera roll permissions to make this work!');
+        Alert.alert(t('permissionDenied'), t('cameraRollPermissionNeeded'));
       }
     })();
+    // Fetch patients from Firestore
     const fetchPatients = async () => {
-      const db = await getPatientDatabase();
-      const patientList = Object.values(db).map(p => ({
-        id: p.contact,
-        name: p.fullName
-      }));
-      setPatients(patientList);
+      try {
+        const querySnapshot = await getDocs(collection(db, 'migrants'));
+        const patientList = querySnapshot.docs.map(doc => ({
+          id: doc.id,
+          name: doc.data().fullName,
+        }));
+        setPatients(patientList);
+      } catch (error) {
+        console.error('Error fetching patients:', error);
+        Alert.alert(t('error'), t('failedToFetchPatients'));
+      }
     };
     fetchPatients();
   }, []);
@@ -45,65 +56,100 @@ export default function UploadRecordScreen() {
     }
   };
 
+  const uploadImageToFirebase = async (uri) => {
+    const response = await fetch(uri);
+    const blob = await response.blob();
+    const storageRef = ref(storage, `records/${selectedPatientId}/${Date.now()}`);
+
+    await uploadBytes(storageRef, blob);
+    const downloadURL = await getDownloadURL(storageRef);
+    return downloadURL;
+  };
+
   const handleUpload = async () => {
     if (!selectedPatientId || !description || !imageUri) {
-      Alert.alert(i18n.t('error'), 'Please select a patient, an image, and enter a description.');
+      Alert.alert(t('error'), t('pleaseFillAllFields'));
       return;
     }
 
-    const newRecord = {
-      description,
-      imageUri,
-      timestamp: new Date().toISOString(),
-    };
+    setUploading(true);
 
-    await updatePatientRecords(selectedPatientId, newRecord);
-    Alert.alert(i18n.t('success'), 'Record uploaded successfully!');
-    
-    setSelectedPatientId('');
-    setDescription('');
-    setImageUri(null);
+    try {
+      // 1. Upload the image to Firebase Storage
+      const imageUrl = await uploadImageToFirebase(imageUri);
+
+      // 2. Create the new record object
+      const newRecord = {
+        description,
+        imageUrl,
+        timestamp: new Date().toISOString(),
+      };
+
+      // 3. Update the patient's document in Firestore
+      const patientDocRef = doc(db, 'migrants', selectedPatientId);
+      await updateDoc(patientDocRef, {
+        records: arrayUnion(newRecord),
+      });
+
+      Alert.alert(t('success'), t('recordUploadedSuccessfully'));
+      
+      setSelectedPatientId('');
+      setDescription('');
+      setImageUri(null);
+    } catch (error) {
+      console.error('Error uploading record:', error);
+      Alert.alert(t('error'), t('failedToUploadRecord'));
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
+      {uploading ? (
+        <View style={styles.loadingOverlay}>
+          <ActivityIndicator size="large" color="#00796B" />
+          <Text style={styles.loadingText}>{t('uploading')}</Text>
+        </View>
+      ) : null}
+
       <MaterialCommunityIcons name="cloud-upload" size={70} color="#00796B" style={styles.icon} />
-      <Text style={styles.title}>Upload Patient Record</Text>
+      <Text style={styles.title}>{t('uploadPatientRecord')}</Text>
 
       <View style={styles.card}>
-        <Text style={styles.label}>Select Patient</Text>
+        <Text style={styles.label}>{t('selectPatient')}</Text>
         <View style={styles.pickerContainer}>
           <Picker
             selectedValue={selectedPatientId}
             style={styles.picker}
             onValueChange={itemValue => setSelectedPatientId(itemValue)}
           >
-            <Picker.Item label="-- Select Patient --" value="" />
+            <Picker.Item label={t('selectPatient')} value="" />
             {patients.map(p => (
               <Picker.Item key={p.id} label={p.name} value={p.id} />
             ))}
           </Picker>
         </View>
 
-        <Text style={styles.label}>Upload Image</Text>
+        <Text style={styles.label}>{t('uploadImage')}</Text>
         <TouchableOpacity style={styles.imageButton} onPress={pickImage}>
           <MaterialCommunityIcons name="image-plus" size={30} color="#fff" />
-          <Text style={styles.imageButtonText}>Select Image</Text>
+          <Text style={styles.imageButtonText}>{t('selectImage')}</Text>
         </TouchableOpacity>
         {imageUri && <Image source={{ uri: imageUri }} style={styles.imagePreview} />}
         
-        <Text style={styles.label}>Record Details</Text>
+        <Text style={styles.label}>{t('recordDetails')}</Text>
         <TextInput
           style={[styles.input, styles.multilineInput]}
-          placeholder="Enter description of the record..."
+          placeholder={t('enterRecordDescription')}
           multiline
           numberOfLines={4}
           value={description}
           onChangeText={setDescription}
         />
 
-        <TouchableOpacity style={styles.button} onPress={handleUpload}>
-          <Text style={styles.buttonText}>Upload Record</Text>
+        <TouchableOpacity style={styles.button} onPress={handleUpload} disabled={uploading}>
+          <Text style={styles.buttonText}>{t('uploadRecord')}</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>
@@ -116,6 +162,18 @@ const styles = StyleSheet.create({
     padding: 20,
     backgroundColor: '#E0F7FA',
     alignItems: 'center',
+  },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(255, 255, 255, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#00796B',
   },
   icon: {
     marginBottom: 20,

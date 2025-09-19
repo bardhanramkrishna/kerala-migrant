@@ -1,60 +1,89 @@
+// File: migrant-login.js
 
-// File: login.js
-
-import React, { useState } from 'react';
-import { 
-  View, Text, TextInput, TouchableOpacity, 
-  StyleSheet, KeyboardAvoidingView, Platform, 
-  Alert, Image 
-} from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons'; 
-import { getPatientDatabase } from './dataStore'; 
-import i18n from './translations';
+import { deleteDoc, doc, getDoc, setDoc } from "firebase/firestore";
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next'; // <-- Use the hook
+import {
+  Alert, Image,
+  KeyboardAvoidingView, Platform,
+  StyleSheet,
+  Text, TextInput, TouchableOpacity,
+  View
+} from 'react-native';
+import { db } from '../lib/firebaseConfig'; // <-- Corrected path to Firebase config
 
-export default function PatientLoginScreen() {
+export default function MigrantLoginScreen() {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState('');
   const [isOtpSent, setIsOtpSent] = useState(false);
-  const [generatedOtp, setGeneratedOtp] = useState('');
+  const { t } = useTranslation();
 
   const sendOtp = async () => {
-    const patientDatabase = await getPatientDatabase();
+    if (phoneNumber.length !== 10) {
+      Alert.alert(t('invalidPhoneNumber'), t('enterPhoneNumber'));
+      return;
+    }
 
-    if (phoneNumber.length === 10) {
-      if (!patientDatabase[phoneNumber]) {
-        Alert.alert(i18n.t('accountNotFound'), i18n.t('invalidPhoneNumber'));
-        return;
+    try {
+      // ➡️ CRUCIAL LOGIC: Check if the migrant exists first
+      const migrantDocRef = doc(db, 'users', phoneNumber);
+      const migrantDocSnap = await getDoc(migrantDocRef);
+
+      if (!migrantDocSnap.exists()) {
+        Alert.alert(t('loginFailed'), t('migrantNotRegistered'));
+        return; // Stop the process if the migrant is not in the database
       }
-      const newOtp = '123456'; 
-      setGeneratedOtp(newOtp);
-      Alert.alert(i18n.t('otpSent'), `${i18n.t('yourOTP')} ${newOtp} (${i18n.t('mockOtp')})`);
+      
+      const newOtp = '123456'; // Your hardcoded dummy OTP
+      const otpDocRef = doc(db, 'otps', phoneNumber);
+      await setDoc(otpDocRef, { otp: newOtp, createdAt: new Date() });
+      
       setIsOtpSent(true);
-    } else {
-      Alert.alert(i18n.t('invalidPhoneNumber'), i18n.t('enterPhoneNumber'));
+      
+      Alert.alert(t('otpSent'), `${t('yourOTP')} ${newOtp} (${t('mockOtp')})`);
+    } catch (error) {
+      console.error("Error sending OTP:", error);
+      Alert.alert(t('error'), error.message);
     }
   };
 
   const verifyOtp = async () => {
-    const patientDatabase = await getPatientDatabase();
+    if (otp.length !== 6) {
+      Alert.alert(t('error'), t('invalidOtp'));
+      return;
+    }
 
-    if (otp === generatedOtp) {
-      const patientData = patientDatabase[phoneNumber];
-      if (patientData) {
-        // 🚀 CRITICAL FIX: Ensure 'records' is an array before navigating.
-        // If it's undefined or null, set it to an empty array.
-        if (!Array.isArray(patientData.records)) {
-          patientData.records = [];
+    try {
+      const otpDocRef = doc(db, 'otps', phoneNumber);
+      const otpDocSnap = await getDoc(otpDocRef);
+
+      if (otpDocSnap.exists()) {
+        const storedOtp = otpDocSnap.data().otp;
+        
+        if (otp === storedOtp) {
+          // ➡️ Remove the logic that creates a new user document here
+          // The check is already done in the sendOtp function.
+          
+          await deleteDoc(otpDocRef);
+
+          router.replace({
+            pathname: '/migrant-dashboard', // Use a clear route name for the migrant dashboard
+            params: { phoneNumber: phoneNumber },
+          });
+
+        } else {
+          Alert.alert(t('error'), "Invalid OTP. Please try again.");
+          setOtp('');
         }
-
-        router.replace({
-          pathname: '/patient-dashboard',
-          params: patientData,
-        });
+      } else {
+        Alert.alert(t('error'), "No OTP found. Please send a new one.");
+        setOtp('');
       }
-    } else {
-      Alert.alert(i18n.t('error'), i18n.t('invalidOtp'));
-      setOtp('');
+    } catch (error) {
+      console.error("Error verifying OTP:", error);
+      Alert.alert(t('error'), error.message);
     }
   };
 
@@ -70,18 +99,18 @@ export default function PatientLoginScreen() {
           resizeMode="contain"
         />
         
-        <Text style={styles.title}>{i18n.t('patientLogin')}</Text>
-        <Text style={styles.subtitle}>Your Health, Our Priority</Text>
+        <Text style={styles.title}>{t('migrantLogin')}</Text>
+        <Text style={styles.subtitle}>{t('yourHealthOurPriority')}</Text>
 
         <View style={styles.card}>
           {!isOtpSent ? (
             <View style={styles.formContainer}>
-              <Text style={styles.label}>{i18n.t('enterPhoneNumber')}</Text>
+              <Text style={styles.label}>{t('enterPhoneNumber')}</Text>
               <View style={styles.inputWrapper}>
                 <MaterialCommunityIcons name="cellphone" size={22} color="#00796B" style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
-                  placeholder={i18n.t('enterPhoneNumber')}
+                  placeholder={t('enterPhoneNumber')}
                   keyboardType="phone-pad"
                   value={phoneNumber}
                   onChangeText={setPhoneNumber}
@@ -89,17 +118,17 @@ export default function PatientLoginScreen() {
                 />
               </View>
               <TouchableOpacity style={styles.button} onPress={sendOtp}>
-                <Text style={styles.buttonText}>{i18n.t('sendOTP')}</Text>
+                <Text style={styles.buttonText}>{t('sendOTP')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
             <View style={styles.formContainer}>
-              <Text style={styles.label}>{i18n.t('enterOTP')}</Text>
+              <Text style={styles.label}>{t('enterOTP')}</Text>
               <View style={styles.inputWrapper}>
                 <MaterialCommunityIcons name="key-variant" size={22} color="#00796B" style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
-                  placeholder={i18n.t('enterOTP')}
+                  placeholder={t('enterOTP')}
                   keyboardType="number-pad"
                   value={otp}
                   onChangeText={setOtp}
@@ -107,14 +136,14 @@ export default function PatientLoginScreen() {
                 />
               </View>
               <TouchableOpacity style={styles.button} onPress={verifyOtp}>
-                <Text style={styles.buttonText}>{i18n.t('verifyOTP')}</Text>
+                <Text style={styles.buttonText}>{t('verifyOTP')}</Text>
               </TouchableOpacity>
             </View>
           )}
         </View>
 
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={styles.backText}>{i18n.t('goBack')}</Text>
+          <Text style={styles.backText}>{t('goBack')}</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
@@ -128,9 +157,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#E0F7FA',
     padding: 25,
-  },
-  icon: {
-    marginBottom: 10,
   },
   title: {
     fontSize: 28,
@@ -211,4 +237,4 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textDecorationLine: 'underline',
   },
-}); 
+});

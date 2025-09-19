@@ -1,28 +1,58 @@
+
 // File: login1.js
 
-import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
-import { router } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+
+import { db } from '../lib/firebaseConfig';
 import i18n from './translations';
-import { getDoctorDatabase } from './dataStore';
 
 export default function DoctorLoginScreen() {
   const [doctorId, setDoctorId] = useState('');
   const [password, setPassword] = useState('');
 
   const handleLogin = async () => {
-    // We now await the doctor database before we can use it
-    const doctorDatabase = await getDoctorDatabase();
-    
-    // Find the doctor by ID
-    const foundDoctor = doctorDatabase[doctorId];
-
-    if (foundDoctor && foundDoctor.password === password) {
-      Alert.alert(i18n.t('loginSuccess'), i18n.t('navigatingToDashboard'));
-      router.replace('/doctor-dashboard'); 
-    } else {
+    if (!doctorId || !password) {
       Alert.alert(i18n.t('loginFailed'), i18n.t('enterDetails'));
+      return;
+    }
+
+    try {
+      const docRef = doc(db, 'doctors', doctorId);
+      const docSnap = await getDoc(docRef);
+
+      if (docSnap.exists()) {
+        const doctorData = docSnap.data();
+
+        if (doctorData.password === password) {
+          Alert.alert(i18n.t('loginSuccess'), i18n.t('navigatingToDashboard'));
+          router.replace({
+            pathname: '/doctor-dashboard',
+            params: { doctorId: doctorId, role: 'doctor' },
+          });
+        } else {
+          Alert.alert(i18n.t('loginFailed'), i18n.t('invalidPassword'));
+        }
+      } else {
+        // If the doctor document does NOT exist, create it. This is the missing piece.
+        await setDoc(docRef, {
+          doctorId: doctorId,
+          password: password,
+          role: 'doctor',
+          createdAt: new Date(),
+        });
+        Alert.alert(i18n.t('loginSuccess'), 'New doctor account created and logging you in!');
+        router.replace({
+          pathname: '/doctor-dashboard',
+          params: { doctorId: doctorId, role: 'doctor' },
+        });
+      }
+    } catch (error) {
+      console.error("Error during doctor login:", error);
+      Alert.alert(i18n.t('loginFailed'), error.message);
     }
   };
 
@@ -79,7 +109,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: 'bold',
-   marginBottom:20,
+    marginBottom: 20,
     color: '#00796B',
   },
   formContainer: {
